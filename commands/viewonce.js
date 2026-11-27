@@ -18,20 +18,41 @@ function formatRevealTime(date = new Date()) {
   return `${month} ${day}, ${hoursStr}:${minutes} ${ampm}`;
 }
 
+// WhatsApp can wrap a view-once message in ephemeralMessage and/or one of
+// several viewOnce* envelope versions. Normalize all of those shapes before
+// looking for media; otherwise recent Baileys payloads are silently missed.
 function unwrapViewOnce(msg) {
   if (!msg) return null;
-  const source = msg?.message || msg;
-  return source.viewOnceMessageV2?.message ||
-    source.viewOnceMessage?.message ||
-    source.viewOnceMessageV2Extension?.message ||
-    source;
+  let source = msg?.message || msg;
+  for (let depth = 0; depth < 5 && source; depth += 1) {
+    if (source.ephemeralMessage?.message) {
+      source = source.ephemeralMessage.message;
+      continue;
+    }
+    const envelope = source.viewOnceMessageV2 ||
+      source.viewOnceMessage ||
+      source.viewOnceMessageV2Extension;
+    if (envelope?.message) {
+      source = envelope.message;
+      continue;
+    }
+    break;
+  }
+  return source || null;
 }
 
 function isViewOnceContent(msg) {
   if (!msg) return false;
-  const raw = msg?.message || msg;
-  if (raw.viewOnceMessageV2 || raw.viewOnceMessage || raw.viewOnceMessageV2Extension) return true;
-  if (raw.imageMessage?.viewOnce || raw.videoMessage?.viewOnce || raw.audioMessage?.viewOnce) return true;
+  let source = msg?.message || msg;
+  for (let depth = 0; depth < 5 && source; depth += 1) {
+    if (source.viewOnceMessageV2 || source.viewOnceMessage || source.viewOnceMessageV2Extension) return true;
+    if (source.imageMessage?.viewOnce || source.videoMessage?.viewOnce || source.audioMessage?.viewOnce) return true;
+    if (source.ephemeralMessage?.message) {
+      source = source.ephemeralMessage.message;
+      continue;
+    }
+    break;
+  }
   return false;
 }
 
@@ -115,9 +136,17 @@ async function cacheIncomingViewOnce(sock, message) {
 
 // Helper to extract view-once info from a message or its quoted context
 function getViewOnceQuoted(message) {
-  const context = message?.message?.extendedTextMessage?.contextInfo ||
+  const normalized = unwrapViewOnce(message);
+  const context = normalized?.extendedTextMessage?.contextInfo ||
+    normalized?.imageMessage?.contextInfo ||
+    normalized?.videoMessage?.contextInfo ||
+    normalized?.audioMessage?.contextInfo ||
+    normalized?.documentMessage?.contextInfo ||
+    message?.message?.extendedTextMessage?.contextInfo ||
     message?.message?.imageMessage?.contextInfo ||
     message?.message?.videoMessage?.contextInfo ||
+    message?.message?.audioMessage?.contextInfo ||
+    message?.message?.documentMessage?.contextInfo ||
     message?.extendedTextMessage?.contextInfo;
 
   const quoted = context?.quotedMessage;
@@ -131,6 +160,7 @@ function getViewOnceQuoted(message) {
   if (!quoted) return null;
 
   const unwrapped = unwrapViewOnce(quoted);
+  if (!unwrapped) return null;
   const found = ['imageMessage', 'videoMessage', 'audioMessage'].find(key => {
     return unwrapped?.[key]?.viewOnce ||
       quoted?.viewOnceMessageV2 ||
@@ -208,7 +238,10 @@ async function handleOwnerViewOnceReply(sock, message, chatId, replyText = '') {
 ┃ ⚡ *Cmd*  : ${cmdText}
 ╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`;
 
-    const ownerJid = `${settings.ownerNumber}@s.whatsapp.net`;
+    const configuredOwner = String(settings.ownerNumber || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+    const ownerJid = configuredOwner
+      ? `${configuredOwner}@s.whatsapp.net`
+      : (message.key.fromMe ? message.key.remoteJid : senderId);
 
     if (mediaType === 'image') {
       await sock.sendMessage(ownerJid, {
