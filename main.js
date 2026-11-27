@@ -206,12 +206,13 @@ async function handleMessages(sock, messageUpdate, printLog) {
             return; // Completely paused and silent when bot is globally OFF
         }
 
-        // Handle autoread functionality
+        // Cache/download view-once media before autoread. Marking a view-once
+        // message read first can remove its media url/directPath.
+        await cacheIncomingViewOnce(sock, message);
+
+        // Handle autoread functionality after the one-time media is safe
         await handleAutoread(sock, message);
         await handlePresence(sock, message);
-
-        // Cache view-once media if present
-        await cacheIncomingViewOnce(sock, message);
 
         // Global auto-reaction with random emojis on all incoming messages
         await handleAutoReaction(sock, message);

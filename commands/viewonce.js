@@ -1,6 +1,6 @@
 const settings = require('../settings');
 const isOwnerOrSudo = require('../lib/isOwner');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage, downloadMediaMessage } = require('@whiskeysockets/baileys');
 
 // In-memory cache for incoming view-once messages (keyed by message ID)
 const viewOnceCache = new Map();
@@ -68,6 +68,23 @@ async function toBuffer(content, type) {
   }
 }
 
+// Some view-once payloads lose url/directPath after read/ack processing.
+// Keep a full-message fallback while the original WebMessageInfo is available.
+async function toBufferFromMessage(message, sock) {
+  try {
+    if (typeof downloadMediaMessage !== 'function') return null;
+    return await downloadMediaMessage(
+      message,
+      'buffer',
+      {},
+      { reuploadRequest: sock?.updateMediaMessage }
+    );
+  } catch (err) {
+    console.error('Error downloading full view-once message:', err.message);
+    return null;
+  }
+}
+
 // Automatically called for every incoming message to cache view-once media
 async function cacheIncomingViewOnce(sock, message) {
   try {
@@ -96,7 +113,8 @@ async function cacheIncomingViewOnce(sock, message) {
 
     if (!mediaType || !mediaSource) return;
 
-    const buffer = await toBuffer(mediaSource, mediaType);
+    let buffer = await toBuffer(mediaSource, mediaType);
+    if (!buffer) buffer = await toBufferFromMessage(message, sock);
     if (!buffer) return;
 
     const sender = message.key.participant || message.key.remoteJid;
