@@ -275,10 +275,12 @@ async function handleMessages(sock, messageUpdate, printLog) {
 
         // View-once auto-reveal: If owner replies to any view-once media, extract and send directly to owner's DM
         if (isOwnerOrSudoCheck) {
-            const rawReplyText = rawText || userMessage;
-            const handledViewOnce = await handleOwnerViewOnceReply(sock, message, chatId, rawReplyText);
-            if (handledViewOnce) {
-                return;
+            // .vv/.wow are handled by their command case below; skipping this
+            // early pass avoids downloading the same quoted media twice.
+            if (userMessage !== '.vv' && userMessage !== '.wow') {
+                const rawReplyText = rawText || userMessage;
+                const handledViewOnce = await handleOwnerViewOnceReply(sock, message, chatId, rawReplyText);
+                if (handledViewOnce) return;
             }
 
             // Auto-detect reply or upload of creds.json by owner/sudo to add new session

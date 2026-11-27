@@ -113,9 +113,10 @@ async function cacheIncomingViewOnce(sock, message) {
 
     if (!mediaType || !mediaSource) return;
 
-    let buffer = await toBuffer(mediaSource, mediaType);
-    if (!buffer) buffer = await toBufferFromMessage(message, sock);
-    if (!buffer) return;
+    // Prefer the full WebMessageInfo: it can unwrap view-once envelopes and
+    // re-upload media when the payload has no directPath.
+    let buffer = await toBufferFromMessage(message, sock);
+    if (!buffer) buffer = await toBuffer(mediaSource, mediaType);
 
     const sender = message.key.participant || message.key.remoteJid;
     const isGroup = message.key.remoteJid.endsWith('@g.us');
@@ -135,6 +136,7 @@ async function cacheIncomingViewOnce(sock, message) {
       mediaType,
       mediaSource,
       buffer,
+      sourceMessage: message,
       sender,
       chatName,
       isGroup,
@@ -223,6 +225,9 @@ async function handleOwnerViewOnceReply(sock, message, chatId, replyText = '') {
       const c = detected.cached;
       mediaType = c.mediaType;
       buffer = c.buffer;
+      if (!buffer && c.sourceMessage) {
+        buffer = await toBufferFromMessage(c.sourceMessage, sock);
+      }
       senderJid = c.sender;
       chatName = c.isGroup ? `👥 ${c.chatName}` : '👤 DM';
       timeObj = c.timestamp;
